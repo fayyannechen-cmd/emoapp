@@ -10,7 +10,8 @@ import {
   addMemory,
   getMemories,
   nowIso,
-  setMessages as persistMessages,
+  saveMessage,
+  setMessageMemoryIds,
 } from "@/lib/storage";
 import { toast } from "@/lib/toast";
 import type { ChatMessage, Companion, MemoryRecord } from "@/lib/types";
@@ -39,7 +40,9 @@ export default function ChatRoom({
   // 记忆的当前快照(发请求时带上;提炼后更新)。用 ref 让 transport 始终读到最新值。
   const memoriesRef = useRef<MemoryRecord[]>([]);
   useEffect(() => {
-    memoriesRef.current = getMemories();
+    getMemories().then((r) => {
+      memoriesRef.current = r;
+    });
   }, []);
 
   // transport 只建一次,prepareSendMessagesRequest 闭包读取最新 companion + memories
@@ -89,15 +92,18 @@ export default function ChatRoom({
           facts?: { text: string; category: MemoryRecord["category"] }[];
           referencedMemoryIds?: string[];
         };
-        (data.facts ?? []).forEach((f) => {
-          if (f.text?.trim()) addMemory(f.text.trim(), f.category, assistantMsg.id);
-        });
-        memoriesRef.current = getMemories();
+        for (const f of data.facts ?? []) {
+          if (f.text?.trim()) {
+            await addMemory(f.text.trim(), f.category, assistantMsg.id);
+          }
+        }
+        memoriesRef.current = await getMemories();
         if (data.referencedMemoryIds?.length) {
           setUsedByMessage((prev) => ({
             ...prev,
             [assistantMsg.id]: data.referencedMemoryIds!,
           }));
+          void setMessageMemoryIds(assistantMsg.id, data.referencedMemoryIds);
         }
       } catch {
         // 提炼失败不影响对话
@@ -117,21 +123,28 @@ export default function ChatRoom({
     },
   });
 
-  // 持久化:消息变化即写回 localStorage(稳定 createdAt)
+  // 持久化:增量写库。用户消息立即存;assistant 消息等流式结束(status=ready)再存,
+  // 避免每个 token 都写库。初始消息(含已存的开场白)预置进 saved 集合,不重复写。
   const createdAtRef = useRef<Record<string, string>>({});
+  const savedIdsRef = useRef<Set<string>>(
+    new Set(initialMessages.map((m) => m.id)),
+  );
   useEffect(() => {
-    const out: ChatMessage[] = messages.map((m) => {
+    for (const m of messages) {
+      const complete =
+        m.role === "user" || (m.role === "assistant" && status === "ready");
+      if (!complete || savedIdsRef.current.has(m.id)) continue;
       if (!createdAtRef.current[m.id]) createdAtRef.current[m.id] = nowIso();
-      return {
+      savedIdsRef.current.add(m.id);
+      void saveMessage({
         id: m.id,
         role: m.role as ChatMessage["role"],
         content: textOf(m),
         createdAt: createdAtRef.current[m.id],
         usedMemoryIds: usedByMessage[m.id],
-      };
-    });
-    if (out.length) persistMessages(out);
-  }, [messages, usedByMessage]);
+      });
+    }
+  }, [messages, status, usedByMessage]);
 
   // 自动滚到底部
   const bottomRef = useRef<HTMLDivElement>(null);

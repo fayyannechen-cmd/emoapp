@@ -6,8 +6,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   deleteMemory as removeMemory,
   getMemories,
-  setMemories,
-  nowIso,
+  updateMemory,
 } from "@/lib/storage";
 import { toast } from "@/lib/toast";
 import type { MemoryCategory, MemoryRecord } from "@/lib/types";
@@ -29,9 +28,20 @@ export default function MemoryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [pendingDelete, setPendingDelete] = useState<MemoryRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  function load() {
+    setLoading(true);
+    setLoadError(false);
+    getMemories()
+      .then(setRecords)
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
+  }
 
   useEffect(() => {
-    setRecords(getMemories());
+    load();
     const params = new URLSearchParams(window.location.search);
     setFocusId(params.get("focus"));
   }, []);
@@ -47,25 +57,24 @@ export default function MemoryPage() {
     setEditingText(r.text);
   }
 
-  function saveEdit(id: string) {
+  async function saveEdit(id: string) {
     const text = editingText.trim();
     if (!text) {
       toast("内容不能为空", "error");
       return;
     }
-    const next = records.map((r) =>
-      r.id === id ? { ...r, text, updatedAt: nowIso() } : r,
+    await updateMemory(id, text);
+    setRecords((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, text } : r)),
     );
-    setRecords(next);
-    setMemories(next);
     setEditingId(null);
     toast("已更新,下一轮对话即生效", "success");
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!pendingDelete) return;
     const id = pendingDelete.id;
-    removeMemory(id);
+    await removeMemory(id);
     setRecords((prev) => prev.filter((r) => r.id !== id));
     setPendingDelete(null);
     toast("TA 已经忘记这件事", "success");
@@ -99,8 +108,23 @@ export default function MemoryPage() {
         </div>
       )}
 
-      {/* 空状态 */}
-      {records.length === 0 ? (
+      {/* 加载中 */}
+      {loading ? (
+        <div className="flex flex-1 items-center justify-center text-sm text-secondary">
+          正在读取…
+        </div>
+      ) : loadError ? (
+        /* 错误态 */
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <p className="text-sm text-secondary">记忆加载失败</p>
+          <button
+            onClick={load}
+            className="rounded-bubble bg-accent px-4 py-2 text-sm font-medium text-base hover:bg-accent-hover"
+          >
+            点击重试
+          </button>
+        </div>
+      ) : records.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           <div className="text-4xl">🌱</div>
           <p className="max-w-xs text-sm leading-relaxed text-secondary">

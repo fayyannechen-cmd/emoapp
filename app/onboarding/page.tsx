@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AVATAR_PRESETS, PERSONA_PRESETS } from "@/lib/personas";
-import { getCompanion, setCompanion, uid, nowIso } from "@/lib/storage";
+import { createCompanion, getCompanion } from "@/lib/storage";
+import { toast } from "@/lib/toast";
 
 const NAME_MAX = 20;
 
@@ -13,29 +14,33 @@ export default function OnboardingPage() {
   const [name, setName] = useState("");
   const [personaId, setPersonaId] = useState<string | null>(null);
   const [avatarId, setAvatarId] = useState<string>(AVATAR_PRESETS[0].id);
+  const [creating, setCreating] = useState(false);
 
   // 已创建过角色 → 直接去对话(PRD 2.2 边界:V1 不支持重建/多角色)
   useEffect(() => {
-    if (getCompanion()) {
-      router.replace("/chat");
-    } else {
-      setReady(true);
-    }
+    getCompanion().then((c) => {
+      if (c) router.replace("/chat");
+      else setReady(true);
+    });
   }, [router]);
 
   if (!ready) return null;
 
-  const canCreate = name.trim().length > 0 && personaId !== null;
+  const canCreate = name.trim().length > 0 && personaId !== null && !creating;
 
-  function handleCreate() {
-    if (!canCreate || personaId === null) return;
-    setCompanion({
-      id: uid(),
+  async function handleCreate() {
+    if (name.trim().length === 0 || personaId === null || creating) return;
+    setCreating(true);
+    const c = await createCompanion({
       name: name.trim(),
       personaPresetId: personaId,
       avatarId,
-      createdAt: nowIso(),
     });
+    if (!c) {
+      setCreating(false);
+      toast("创建失败,请稍后重试", "error");
+      return;
+    }
     router.replace("/chat");
   }
 
@@ -130,7 +135,7 @@ export default function OnboardingPage() {
           className="w-full rounded-bubble bg-accent px-4 py-3 font-medium text-base transition enabled:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
           title={canCreate ? undefined : "先起名字、选个性格"}
         >
-          开始和 TA 聊天
+          {creating ? "创建中…" : "开始和 TA 聊天"}
         </button>
         {!canCreate && (
           <p className="text-center text-xs text-secondary/70">

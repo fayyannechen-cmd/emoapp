@@ -20,15 +20,17 @@ export default function SettingsPage() {
     toast("Plus 即将推出,已记下你的兴趣 🙏", "info");
   }
 
-  function handleConfirm() {
+  async function handleConfirm() {
     if (confirm === "clear") {
-      clearMemories();
+      await clearMemories();
       toast("已清空全部记忆", "success");
+      setConfirm(null);
     } else if (confirm === "delete") {
-      deleteEverything();
+      await deleteEverything();
       router.replace("/onboarding");
+    } else {
+      setConfirm(null);
     }
-    setConfirm(null);
   }
 
   return (
